@@ -6,6 +6,11 @@ XGBoost. Salva métricas, matriz de confusão em colunas TN/FP/FN/TP, tempos de
 lote e gráficos. Isso é uma reprodução adaptada; os hiperparâmetros e modelos
 implementados precisam ser confrontados com o protocolo desejado.
 
+Este roteiro usa **somente o arquivo que já existe no repositório**:
+`xdp-flow-monitor-main/dataset/synthetic_ddos.csv`. Ele contém amostras normais
+e de ataque no mesmo CSV. Não é necessário outro dataset nem gerar ataque na
+rede. A avaliação treina os oito modelos e testa em uma parte separada do CSV.
+
 ## Preparação
 
 Atualize o laboratório por [PREPARANDOSERVIDOR.md](PREPARANDOSERVIDOR.md).
@@ -13,11 +18,6 @@ Reconstrua a imagem para incluir os datasets. O CSV sintético versionado fica
 em `/workspace/xdp-flow-monitor-main/dataset/synthetic_ddos.csv` nos dois
 containers e é o padrão dos comandos `ml-evaluate` e `ml`. Não é necessário
 copiar ou baixar esse CSV manualmente em cada container.
-
-Dados externos colocados em `dataset/` na raiz do servidor continuam disponíveis
-em `/workspace/dataset` por montagem somente para leitura. Esse volume não cobre
-a subpasta do CSV versionado. Escolha explicitamente os arquivos; apontar para
-uma pasta mistura todos os CSVs dela.
 
 ## Antes de começar — já dentro do servidor
 
@@ -41,10 +41,9 @@ cd ~/xdp-flow-monitor/testes/testes-chen
 make clab-shell NODE=target
 ```
 
-O shell abre em `/workspace/testes/testes-chen/containers` com o prompt em
-verde automaticamente pelo comando `make clab-shell`. Confira o prompt:
-`root@target` nos terminais de serviço/observação/classificação e
-`root@generator` nos terminais de carga. Se já estiver no container correto:
+O shell abre em `/workspace/testes/testes-chen/containers`, com prompt verde.
+Confira que aparece `root@target`. Este teste usa apenas um terminal; não é
+necessário abrir o generator. Se já estiver no container correto:
 
 ```bash
 cd /workspace/testes/testes-chen/containers
@@ -55,6 +54,17 @@ as coletas ocupam seus terminais até terminar; não cole todos os blocos em um
 único shell. Para sair do container e voltar ao servidor, use `exit 0`.
 Os comandos abaixo usam `make -s` para ocultar a listagem interna do Makefile;
 as mensagens do teste e os erros continuam aparecendo.
+
+## Conferir o CSV dentro do TARGET
+
+```bash
+ls -lh /workspace/xdp-flow-monitor-main/dataset/synthetic_ddos.csv
+```
+
+O arquivo deve existir. Se não aparecer, a imagem não contém a atualização dos
+datasets: saia com `exit 0` e siga a reconstrução em
+[PREPARANDOSERVIDOR.md](PREPARANDOSERVIDOR.md) antes de continuar. Não troque
+por outro nome de arquivo.
 
 ## Validar janelas
 
@@ -102,29 +112,3 @@ O modelo é salvo no volume de resultados junto com o log e hashes. A duração
 fontes, informe `DURATION_UNIT=ms` ou `s` conforme a unidade real.
 O modelo versionado e o daemon não são substituídos automaticamente. Um modelo
 antigo treinado na escala anterior precisa ser retreinado antes de uso ao vivo.
-
-## Avaliar com dados reais — somente quando o arquivo estiver disponível
-
-Coloque `Syn.csv` em `dataset/` na raiz do servidor. No target, confira e execute:
-
-```bash
-ls -lh /workspace/dataset/Syn.csv
-make -s ml-evaluate DATA=/workspace/dataset/Syn.csv DURATION_UNIT=us MAX_ROWS=20000 CV=0 JOBS=2 RUN=fig7-real-r1
-```
-
-O dataset real não é fornecido no repositório.
-
-## Gerar outro conjunto sintético (opcional)
-
-Em outro terminal conectado ao servidor, **fora dos containers**, gere um arquivo
-separado usando um ambiente Python com numpy e pandas. Entre primeiro na raiz
-do repositório (esse comando não usa a pasta `testes/testes-chen`):
-
-```bash
-cd ~/xdp-flow-monitor
-python3 xdp-flow-monitor-main/gen_dataset.py --n 2000 --out dataset/ensaio-sintetico.csv
-```
-
-Depois use `DATA=/workspace/dataset/ensaio-sintetico.csv` e um RUN identificado
-como sintético. Não substitua o CSV versionado ou misture esse arquivo com dados
-reais. O gerador é uma ferramenta de ensaio e não reproduz CIC-DDoS2019.
