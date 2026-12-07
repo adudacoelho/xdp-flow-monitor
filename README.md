@@ -30,7 +30,7 @@ Instale e compile o monitor **no computador Linux que tem a interface de rede qu
 ```bash
 sudo apt update
 sudo apt install git make gcc clang libbpf-dev libelf-dev zlib1g-dev \
-  python3-venv iproute2 linux-tools-common "linux-tools-$(uname -r)"
+  python3-venv iproute2 iputils-ping linux-tools-common "linux-tools-$(uname -r)"
 ```
 
 ### 2. Clonar o projeto e entrar na pasta
@@ -73,27 +73,42 @@ O daemon carrega o modelo versionado em `modelos/ddos_model.ubj`. Se o log ainda
 
 ### 6. Anexar o monitor à interface (attach)
 
-No mesmo terminal, liste as interfaces:
+No mesmo terminal, liste as interfaces ativas e seus IPv4s:
 
 ```bash
-ip -br addr
+ip -br -4 addr show up
 ```
 
-Identifique a interface que **recebe o tráfego que você quer observar**. Substitua `enp3s0` pelo nome que apareceu no seu computador:
+Escolha uma linha com `UP` e um IPv4, como `eno12399np0 UP 10.50.1.91/24`. O primeiro campo é o nome da interface. Substitua o nome do exemplo pela interface que recebe o tráfego que você quer observar:
 
 ```bash
-IFACE=enp3s0
+IFACE=eno12399np0
 sudo bpftool net show dev "$IFACE"
 sudo ./build/flow_monitor "$IFACE"
 ```
 
-O primeiro comando com `bpftool` mostra se já existe um programa XDP na interface. Use uma interface livre para a primeira execução. Quando o carregamento der certo, o monitor imprime `Monitoramento iniciado na interface...` e fica rodando em primeiro plano.
+O `bpftool` mostra se já existe um programa XDP na interface. Use uma interface livre para a primeira execução. O monitor imprime `Monitoramento iniciado na interface...` e fica em primeiro plano, mostrando as janelas à medida que recebe tráfego e elas fecham.
 
-Para conferir a coleta, envie alguns pings de outra máquina da sua rede para o endereço IPv4 do computador monitorado. O monitor aceita ICMP e imprime as janelas calculadas quando elas fecham. Para TCP, o programa atual acompanha conexões com porta 80 na origem ou no destino.
+**Para conferir a coleta no mesmo computador**, abra um segundo terminal. Envie um ping ao gateway da interface monitorada. As respostas chegam pela interface e podem ser observadas pelo XDP. Use o mesmo nome de interface que você passou ao monitor:
+
+```bash
+IFACE=eno12399np0
+ip -4 route show default dev "$IFACE"
+```
+
+Se aparecer uma rota como `default via 10.50.1.1 dev eno12399np0`, use o endereço que aparece depois de `via`:
+
+```bash
+ping -I "$IFACE" -c 100 10.50.1.1
+```
+
+Se a interface estiver sem rota padrão, use o IPv4 de um equipamento acessível por ela, como outro host da mesma rede que responda a ping. O comando sai do próprio computador monitorado. Use o endereço desse equipamento como destino, pois o Linux pode tratar um ping ao próprio IPv4 localmente, sem passar pela interface.
+
+O ping padrão envia aproximadamente uma solicitação por segundo. Com `-c 100`, o teste dura cerca de 100 segundos e permite observar várias janelas de cinco segundos. Se o monitor receber cinco respostas em uma janela, a taxa observada será de aproximadamente 1 pacote/s. O tamanho médio pode cair se as respostas de ping forem menores que os outros pacotes observados naquela janela.
 
 ### 7. Encerrar e desanexar (detach)
 
-Pressione **Ctrl+C** para encerrar o monitor. O executável desanexa seu programa XDP e informa `Monitoramento encerrado.` Quando o prompt voltar, encerre o classificador que ficou em segundo plano e confira o detach:
+No terminal do monitor, pressione **Ctrl+C**. O executável desanexa seu programa XDP e informa `Monitoramento encerrado.` Quando o prompt voltar, pare o classificador e confira o detach:
 
 ```bash
 kill "$ML_PID"
