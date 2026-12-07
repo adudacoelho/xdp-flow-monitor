@@ -9,7 +9,7 @@ set -u
 VICTIM_C="clab-xdp-ddos-vitima"
 ATTACKER_C="clab-xdp-ddos-atacante1"
 REAL_USER="${SUDO_USER:-$USER}"
-MON_BIN="/home/${REAL_USER}/xdp-flow-monitor/xdp-flow-monitor-main/flow_monitor"
+MON_BIN="/home/${REAL_USER}/xdp-flow-monitor/build/flow_monitor"
 DURATION="${DURATION:-60}"
 NS="${NS:-1 2 4 8 16 32 64 128 256 512}"
 OUT="/home/${REAL_USER}/teste_c_resultados"

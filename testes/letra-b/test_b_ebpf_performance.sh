@@ -11,7 +11,7 @@ VICTIM_IP="172.20.20.6"
 ATTACKER_CONTAINER="clab-xdp-ddos-atacante1"
 ATTACKER_IP="172.20.20.3"
 HOST_IFACE="vethdbcc23c"          # interface do atacante1 no host
-FLOW_MONITOR_BIN="$HOME/xdp-flow-monitor/xdp-flow-monitor-main/flow_monitor"
+FLOW_MONITOR_BIN="$HOME/xdp-flow-monitor/build/flow_monitor"
 
 DURATION=120                       # segundos por sub-teste (igual ao artigo)
 REAL_USER="${SUDO_USER:-$USER}"

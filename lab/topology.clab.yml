@@ -29,5 +29,25 @@ topology:
         - ip link set dev lab0 up
         - sysctl -w net.ipv4.ip_forward=0
         - mount -t bpf bpf /sys/fs/bpf
+    legitimate:
+      exec:
+        - sh -c 'echo legitimate > /etc/xdp-chen-lab'
+        - ip link set dev lab0 address 52:54:00:ce:02:30
+        - ip addr add 192.168.157.30/24 dev lab0
+        - ip link set dev lab0 mtu 1500
+        - ip link set dev lab0 up
+        - sysctl -w net.ipv4.ip_forward=0
+    switch:
+      exec:
+        - ip link add br0 type bridge
+        - ip link set dev gen0 master br0
+        - ip link set dev target0 master br0
+        - ip link set dev legit0 master br0
+        - ip link set dev gen0 up
+        - ip link set dev target0 up
+        - ip link set dev legit0 up
+        - ip link set dev br0 up
   links:
-    - endpoints: ["generator:lab0", "target:lab0"]
+    - endpoints: ["generator:lab0", "switch:gen0"]
+    - endpoints: ["target:lab0", "switch:target0"]
+    - endpoints: ["legitimate:lab0", "switch:legit0"]

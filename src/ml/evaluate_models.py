@@ -11,9 +11,9 @@ features da Tabela I e gera:
   - results/fig7b_detect_rates.png (taxa de detecção de normal e de ataque)
 
 Uso:
-    python3 evaluate_models.py                          # ./dataset/*.csv
-    python3 evaluate_models.py --data dataset/Syn.csv   # CIC-DDoS2019 real
-    python3 evaluate_models.py --max-rows 200000 --cv 5
+    python3 src/ml/evaluate_models.py                          # ./dados/*.csv
+    python3 src/ml/evaluate_models.py --data dados/Syn.csv   # CIC-DDoS2019 real
+    python3 src/ml/evaluate_models.py --max-rows 200000 --cv 5
 
 Definições (classe positiva = ATAQUE):
   accuracy  = (TP+TN)/total
@@ -26,6 +26,7 @@ detectadas"; aqui uso a forma padrão (TPR e TNR), em que maior = melhor, que
 """
 
 import argparse
+from pathlib import Path
 import os
 import time
 import warnings
@@ -169,7 +170,7 @@ def to_markdown(df):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="./dataset/")
+    ap.add_argument("--data", default=str(Path(__file__).resolve().parents[2] / "dados"))
     ap.add_argument("--duration-unit", choices=["us", "ms", "s"], default="us")
     ap.add_argument("--test-size", type=float, default=0.2)
     ap.add_argument("--max-rows", type=int, default=200000,

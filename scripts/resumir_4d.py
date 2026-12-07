@@ -4,6 +4,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -37,9 +38,10 @@ def table(head,rows):
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
+    default_out = Path('docs/testes-chen/tabelas-4d')
     ap.add_argument('--results',type=Path,default=Path('testes/testes-chen/results-servidor'))
-    ap.add_argument('--out',type=Path,default=Path('docs/testes-chen/tabelas-4d'))
-    ap.add_argument('--dataset',type=Path,default=Path('xdp-flow-monitor-main/dataset/synthetic_ddos.csv'))
+    ap.add_argument('--out',type=Path,default=default_out)
+    ap.add_argument('--dataset',type=Path,default=Path('dados/synthetic_ddos.csv'))
     args=ap.parse_args();args.out.mkdir(parents=True,exist_ok=True)
     evaluations=[];attempts=[];models=[];trainings=[]
     for p in sorted((args.results/'target').glob('*-ml-*')):
@@ -115,15 +117,28 @@ def main():
     lines+=['','Os logs de treino ficam nas pastas originais. O treinamento isolado não adiciona um novo classificador à tabela de oito modelos e não substitui automaticamente o modelo carregado pelo daemon.','',
             '## Tentativas e rastreabilidade','']
     lines+=table(['Pasta','Tipo','Estado','Observação'],[[x[k] for k in ['directory','type','status','notes']] for x in attempts])
+    figures = {
+        'fig7a_metrics.png': args.out / 'fig7a_metrics.png',
+        'fig7b_detect_rates.png': args.out / 'fig7b_detect_rates.png',
+    }
+    if args.out.resolve() == default_out.resolve():
+        figures = {
+            'fig7a_metrics.png': Path('docs/imagens/4d-metricas-classificacao.png'),
+            'fig7b_detect_rates.png': Path('docs/imagens/4d-taxas-deteccao.png'),
+        }
+    metrics_link = os.path.relpath(figures['fig7a_metrics.png'], args.out)
+    rates_link = os.path.relpath(figures['fig7b_detect_rates.png'], args.out)
     lines+=['','Arquivos ausentes podem indicar interrupção ou cópia incompleta. Pelas saídas anteriores da sessão, as tentativas fig7-real-r1 falharam porque Syn.csv não existia; os diretórios sozinhos não comprovam a causa de todas as falhas.','',
             '## Gráficos da avaliação mais recente','',
-            '![Métricas dos oito modelos](fig7a_metrics.png)','',
-            '![Taxas de detecção por classe](fig7b_detect_rates.png)','',
+            f'![Métricas dos oito modelos]({metrics_link})','',
+            f'![Taxas de detecção por classe]({rates_link})','',
             '## Conclusão e próximos passos','',
             'O 4D funcionou como validação do pipeline offline com o CSV sintético do repositório. O empate em 100% não demonstra superioridade do XGBoost nem reproduz a classificação com os dados reais/estendidos do artigo. Não avalia captura, bloqueio de IPs ou desempenho do sistema integrado.', '',
             'Para avançar, corrigir e identificar a construção dos dados sintéticos, testar classes com sobreposição e depois avaliar dados reais com partições independentes por captura/dia/origem. Não usar a acurácia atual como evidência de eficácia em produção. Para os tempos, usar repetições e um protocolo específico de inferência.', '',
             'CSV detalhado: [rodadas.csv](rodadas.csv). Inventário de tentativas: [tentativas.csv](tentativas.csv). Metadados, hashes, modelos e logs originais permanecem em results-servidor/target.', '']
-    for name in ['fig7a_metrics.png','fig7b_detect_rates.png']:shutil.copyfile(latest/name,args.out/name)
+    for name, destination in figures.items():
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(latest / name, destination)
     (args.out/'comparacao.md').write_text('\n'.join(lines))
     print(f'Relatório: {args.out}/comparacao.md; {len(models)} linhas de métricas verificadas.')
 

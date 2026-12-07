@@ -7,7 +7,7 @@ lote e gráficos. Isso é uma reprodução adaptada; os hiperparâmetros e model
 implementados precisam ser confrontados com o protocolo desejado.
 
 Este roteiro usa **somente o arquivo que já existe no repositório**:
-`xdp-flow-monitor-main/dataset/synthetic_ddos.csv`. Ele contém amostras normais
+`dados/synthetic_ddos.csv`. Ele contém amostras normais
 e de ataque no mesmo CSV. Não é necessário outro dataset nem gerar ataque na
 rede. A avaliação treina os oito modelos e testa em uma parte separada do CSV.
 
@@ -15,7 +15,7 @@ rede. A avaliação treina os oito modelos e testa em uma parte separada do CSV.
 
 Atualize o laboratório por [PREPARANDOSERVIDOR.md](PREPARANDOSERVIDOR.md).
 Reconstrua a imagem para incluir os datasets. O CSV sintético versionado fica
-em `/workspace/xdp-flow-monitor-main/dataset/synthetic_ddos.csv` nos dois
+em `/workspace/dados/synthetic_ddos.csv` nos dois
 containers e é o padrão dos comandos `ml-evaluate` e `ml`. Não é necessário
 copiar ou baixar esse CSV manualmente em cada container.
 
@@ -58,7 +58,7 @@ as mensagens do teste e os erros continuam aparecendo.
 ## Conferir o CSV dentro do TARGET
 
 ```bash
-ls -lh /workspace/xdp-flow-monitor-main/dataset/synthetic_ddos.csv
+ls -lh /workspace/dados/synthetic_ddos.csv
 ```
 
 O arquivo deve existir. Se não aparecer, a imagem não contém a atualização dos
@@ -79,7 +79,7 @@ Esse teste C não depende de tráfego ou carregamento BPF.
 ## Avaliar modelos — dataset sintético do repositório
 
 ```bash
-make -s ml-evaluate DATA=/workspace/xdp-flow-monitor-main/dataset/synthetic_ddos.csv DURATION_UNIT=us MAX_ROWS=20000 CV=0 JOBS=2 RUN=fig7-sintetico-repo-r1
+make -s ml-evaluate DATA=/workspace/dados/synthetic_ddos.csv DURATION_UNIT=us MAX_ROWS=20000 CV=0 JOBS=2 RUN=fig7-sintetico-repo-r1
 ```
 
 Esse conjunto é sintético e serve para validar o funcionamento; seus resultados
@@ -104,7 +104,7 @@ inferência em lote não equivale ao tempo por pacote da Tabela II.
 ## Treinar apenas XGBoost
 
 ```bash
-make -s ml DATA=/workspace/xdp-flow-monitor-main/dataset/synthetic_ddos.csv DURATION_UNIT=us RUN=xgb-sintetico-repo-r1
+make -s ml DATA=/workspace/dados/synthetic_ddos.csv DURATION_UNIT=us RUN=xgb-sintetico-repo-r1
 ```
 
 O modelo é salvo no volume de resultados junto com o log e hashes. A duração

@@ -16,7 +16,7 @@ RULES ?= 16
 RUN ?= preliminary
 PCAP ?=
 SERVICE ?= iperf
-DATA ?= /workspace/xdp-flow-monitor-main/dataset/synthetic_ddos.csv
+DATA ?= /workspace/dados/synthetic_ddos.csv
 DURATION_UNIT ?= us
 MAX_ROWS ?= 20000
 CV ?= 0
@@ -55,10 +55,7 @@ build: check
 	cd "$$REPO_ROOT"
 	mkdir -p build
 	test "$$(uname -m)" = x86_64
-	clang -O2 -g -target bpf -D__TARGET_ARCH_x86 -D__x86_64__ -I "/usr/include/$$(gcc -print-multiarch)" -I xdp-flow-monitor-main -c xdp-flow-monitor-main/flow_monitor.bpf.c -o build/flow_monitor.bpf.o
-	bpftool gen skeleton build/flow_monitor.bpf.o > build/flow_monitor.skel.h
-	cp xdp-flow-monitor-main/main.c build/main.c
-	gcc -O2 -g -Wall -I build -I xdp-flow-monitor-main build/main.c xdp-flow-monitor-main/window.c -o build/flow_monitor -lbpf -lelf -lz
+	$(MAKE) build-monitor
 
 	clang -O2 -g -target bpf -D__TARGET_ARCH_x86 -I "/usr/include/$$(gcc -print-multiarch)" -c testes/letra-c-variantes/xdp_min.c -o build/xdp_min.bpf.o
 
@@ -194,7 +191,7 @@ observe: check
 		test ! -e /tmp/ml_engine.sock
 		if [ "$$MODE" = detector-current ]; then
 			root=$$PWD
-			(cd xdp-flow-monitor-main; exec "$$root/.venv/bin/python" -u ml_daemon.py) > "$$out/ml.log" 2>&1 & pids+=("$$!"); ml_started=1
+			"$$root/.venv/bin/python" -u src/ml/ml_daemon.py > "$$out/ml.log" 2>&1 & pids+=("$$!"); ml_started=1
 			for i in {1..100}; do test ! -S /tmp/ml_engine.sock || break; sleep 0.1; done
 			test -S /tmp/ml_engine.sock
 		fi
@@ -270,19 +267,19 @@ ml ml-evaluate: check
 	cd "$$REPO_ROOT"
 	test "$$(cat /etc/xdp-chen-lab)" = target
 	$(parameters)
-	test -e "$$DATA" || { echo "ERRO: dataset não encontrado: $$DATA. O CSV do repositório fica em /workspace/xdp-flow-monitor-main/dataset/synthetic_ddos.csv." >&2; exit 1; }
-	sha256sum xdp-flow-monitor-main/features.py xdp-flow-monitor-main/train_model.py xdp-flow-monitor-main/evaluate_models.py > "$$out/code.sha256"
+	test -e "$$DATA" || { echo "ERRO: dataset não encontrado: $$DATA. O CSV do repositório fica em /workspace/dados/synthetic_ddos.csv." >&2; exit 1; }
+	sha256sum src/ml/features.py src/ml/train_model.py src/ml/evaluate_models.py > "$$out/code.sha256"
 	if [ -d "$$DATA" ]; then find "$$DATA" -maxdepth 1 -type f -name '*.csv' -exec sha256sum {} +; else sha256sum "$$DATA"; fi > "$$out/dataset.sha256"
 	printf 'DATA=%s\nDURATION_UNIT=%s\nMAX_ROWS=%s\nCV=%s\nJOBS=%s\n' "$$DATA" "$$DURATION_UNIT" "$$MAX_ROWS" "$$CV" "$$JOBS" > "$$out/ml-parameters.txt"
 	if [ "$@" = ml ]; then
-		.venv/bin/python -u xdp-flow-monitor-main/train_model.py --data "$$DATA" --duration-unit "$$DURATION_UNIT" --out "$$out/ddos_model.ubj" | tee "$$out/training.log"
+		.venv/bin/python -u src/ml/train_model.py --data "$$DATA" --duration-unit "$$DURATION_UNIT" --out "$$out/ddos_model.ubj" | tee "$$out/training.log"
 	else
-		.venv/bin/python -u xdp-flow-monitor-main/evaluate_models.py --data "$$DATA" --duration-unit "$$DURATION_UNIT" --max-rows "$$MAX_ROWS" --cv "$$CV" --jobs "$$JOBS" --out "$$out" | tee "$$out/evaluation.log"
+		.venv/bin/python -u src/ml/evaluate_models.py --data "$$DATA" --duration-unit "$$DURATION_UNIT" --max-rows "$$MAX_ROWS" --cv "$$CV" --jobs "$$JOBS" --out "$$out" | tee "$$out/evaluation.log"
 	fi
 	echo "Resultados persistentes: $$out"
 
 test-window:
 	cd "$$REPO_ROOT"
 	mkdir -p build
-	gcc -O2 -Wall -Wextra xdp-flow-monitor-main/test_window.c xdp-flow-monitor-main/window.c -o build/test_window
+	gcc -O2 -Wall -Wextra -I src/monitor -I src/bpf testes/unitarios/test_window.c src/monitor/window.c -o build/test_window
 	build/test_window

@@ -14,11 +14,12 @@ contagens de flags e pacotes DENTRO da janela, "Flow Duration" em
 microssegundos (como no CIC; o features.py converte para segundos).
 
 Uso:
-    python3 gen_dataset.py                  # 20000 linhas -> dataset/synthetic_ddos.csv
-    python3 gen_dataset.py --n 50000 --seed 1
+    python3 src/ml/gen_dataset.py                  # 20000 linhas -> dados/synthetic_ddos.csv
+    python3 src/ml/gen_dataset.py --n 50000 --seed 1
 """
 
 import argparse
+from pathlib import Path
 import os
 import numpy as np
 import pandas as pd
@@ -113,7 +114,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=20000, help="total de linhas")
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--out", default="dataset/synthetic_ddos.csv")
+    ap.add_argument("--out", default=str(Path(__file__).resolve().parents[2] / "dados/synthetic_ddos.csv"))
     args = ap.parse_args()
     rng = np.random.default_rng(args.seed)
 

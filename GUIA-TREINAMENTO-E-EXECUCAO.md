@@ -43,20 +43,14 @@ pip3 install scikit-learn numpy scipy xgboost pandas
 
 ## Estrutura de arquivos relevantes
 
-```
-xdp-flow-monitor-main/
-├── flow_monitor.bpf.c   # Programa eBPF (kernel)
-├── main.c               # Userspace: lê ring buffer, chama ML, atualiza blacklist
-├── window.c / window.h  # Janela de agregação de métricas
-├── common.h             # Structs compartilhadas kernel/userspace
-├── ml_daemon.py         # Daemon de classificação XGBoost
-├── features.py          # Features da Tabela I + carregamento do dataset (µs -> s)
-├── gen_dataset.py       # Gera dataset sintético no formato CIC-DDoS2019
-├── train_model.py       # Treina o modelo com dataset CSV
-├── evaluate_models.py   # Etapa IV-D do artigo: compara algoritmos (Fig. 7)
-├── test_window.c        # Teste unitário do window.c (sem precisar de BPF)
-dataset/
-└── synthetic_ddos.csv   # Sintético (ou Syn.csv do CIC-DDoS2019, se você tiver)
+```text
+src/
+├── bpf/       # Programa eBPF e estruturas compartilhadas
+├── monitor/   # Monitor em C e cálculo de janelas
+└── ml/        # Daemon Python, preparação de dados, treino e avaliação
+dados/        # CSV sintético
+modelos/      # Modelo usado pelo daemon
+testes/unitarios/  # Teste de janelas
 ```
 ## Diagrama da Topologia
 
@@ -69,19 +63,18 @@ flowchart TD
 
 ## Passo 1 — Gerar o dataset e treinar o modelo
 
-Dentro de `xdp-flow-monitor-main/`:
+Na raiz do repositório:
 
 ```bash
-cd xdp-flow-monitor-main
 pip3 install scikit-learn numpy scipy xgboost pandas matplotlib
 
 # Opção A: dataset sintético (classes com sobreposição, formato CIC-DDoS2019)
-python3 gen_dataset.py            # -> dataset/synthetic_ddos.csv
+python3 src/ml/gen_dataset.py            # -> dados/synthetic_ddos.csv
 
-# Opção B: CIC-DDoS2019 real (ex.: Syn.csv), coloque em dataset/ e apague o sintético
-python3 train_model.py --data dataset/Syn.csv
+# Opção B: CIC-DDoS2019 real (ex.: Syn.csv), coloque em dados/ e apague o sintético
+python3 src/ml/train_model.py --data dados/Syn.csv
 
-python3 train_model.py            # lê dataset/*.csv e gera ddos_model.ubj
+python3 src/ml/train_model.py            # lê dados/*.csv e gera modelos/ddos_model.ubj
 ```
 
 > `Flow Duration` do CIC vem em **microssegundos**; o `features.py` converte para
@@ -89,25 +82,11 @@ python3 train_model.py            # lê dataset/*.csv e gera ddos_model.ubj
 
 ## Passo 2 — Compilar o projeto
 
-Dentro de `xdp-flow-monitor-main/`:
+Na raiz do repositório:
 
 ```bash
-cd xdp-flow-monitor-main
 
-# Compilar o programa BPF (requer sudo)
-sudo clang -O2 -g -target bpf \
-  -I/usr/include/$(uname -m)-linux-gnu \
-  -c flow_monitor.bpf.c \
-  -o flow_monitor.bpf.o
-
-# Gerar o skeleton
-bpftool gen skeleton flow_monitor.bpf.o > flow_monitor.skel.h
-
-# Compilar o userspace
-gcc -O2 -o flow_monitor main.c window.c -lbpf -lelf -lz
-
-# Dar permissão de execução
-chmod +x flow_monitor
+make build-monitor
 ```
 
 ## Passo 3 — Descobrir a interface de rede correta
@@ -151,13 +130,13 @@ Se estiverem listados, siga direto para os terminais abaixo. Se não estiverem, 
 ### Terminal 1 — ML daemon
 
 ```bash
-cd ~/xdp-flow-monitor/xdp-flow-monitor-main
-python3 ml_daemon.py
+cd ~/xdp-flow-monitor
+python3 src/ml/ml_daemon.py
 ```
 
 Saída esperada:
 ```
-[OK] Modelo carregado: ddos_model.ubj
+[OK] Modelo carregado: <raiz-do-repositório>/modelos/ddos_model.ubj
 [OK] Escutando em /tmp/ml_engine.sock
 ```
 
@@ -166,20 +145,20 @@ Saída esperada:
 ### Terminal 2 — Monitor XDP
 
 ```bash
-cd ~/xdp-flow-monitor/xdp-flow-monitor-main
+cd ~/xdp-flow-monitor
 
 # Descubra a interface correta (rode toda vez que reiniciar a VM)
 IFLINK=$(docker exec clab-xdp-ddos-atacante1 cat /sys/class/net/eth0/iflink)
 IFACE=$(ip link show | grep "^${IFLINK}:" | awk -F': ' '{print $2}' | cut -d'@' -f1)
 echo "Interface: $IFACE"
 
-sudo ./flow_monitor $IFACE
+sudo ./build/flow_monitor $IFACE
 ```
 
 Ou manualmente, substituindo `<interface>` pela veth encontrada:
 
 ```bash
-sudo ./flow_monitor <interface>
+sudo ./build/flow_monitor <interface>
 ```
 
 ### Terminal 3 — Atacante (simulação DDoS)
@@ -232,20 +211,20 @@ No terminal do ML daemon:
 
 ## Observações
 
-- O dataset incluído (`dataset/synthetic_ddos.csv`) é **sintético**, não o CIC-DDoS2019. Para usar o real, veja o Passo 1. O gerador integrado permite criar outro conjunto sintético; nenhum valor de acurácia está validado nesta integração. O modelo versionado não foi retreinado.
-- `window.c` agora soma **deltas** dos contadores cumulativos que o BPF envia por pacote (antes contava o mesmo pacote milhares de vezes, gerando pkts/s absurdos). Teste: `gcc -O2 -o test_window test_window.c window.c && ./test_window`.
+- O dataset incluído (`dados/synthetic_ddos.csv`) é **sintético**, não o CIC-DDoS2019. Para usar o real, veja o Passo 1. O gerador integrado permite criar outro conjunto sintético; nenhum valor de acurácia está validado nesta integração. O modelo versionado não foi retreinado.
+- `window.c` agora soma **deltas** dos contadores cumulativos que o BPF envia por pacote (antes contava o mesmo pacote milhares de vezes, gerando pkts/s absurdos). Teste: `make -C testes/testes-chen/containers test-window`.
 - O `blacklist_map` bloqueia IPs via XDP com `XDP_DROP`, antes mesmo do pacote chegar ao kernel, tornando o bloqueio extremamente eficiente.
 - A janela de agregação é configurável em `window.h` via `WINDOW_SEC` (padrão: 5 segundos).
 - O monitor deve ser anexado na veth do **atacante**, não da vítima. Na veth da vítima, o XDP captura apenas o tráfego de retorno (RST/ACK), fazendo o `src` reportado ser sempre o IP da vítima.
 - O `flow_monitor.bpf.c` filtra por `dst_port=80`, ignorando pacotes de retorno (RST/ACK) cujo `src_port=80`. Isso garante que apenas o tráfego de ataque (SYN com destino à porta 80) seja monitorado.
 - A interface veth e os IPs dos containers mudam a cada reinício — sempre redescubra ambos antes de rodar o monitor e o ataque.
-- A compilação do programa BPF requer `sudo` (`sudo clang ...`).
+- A compilação gera o executável e o cabeçalho do eBPF em `build/`. A anexação do programa à interface requer privilégios.
 
 ## Avaliação de modelos (etapa IV-D do artigo)
 
 ```bash
-python3 evaluate_models.py --cv 5          # sintético
-python3 evaluate_models.py --data dataset/Syn.csv --max-rows 200000
+python3 src/ml/evaluate_models.py --cv 5          # sintético
+python3 src/ml/evaluate_models.py --data dados/Syn.csv --max-rows 200000
 ```
 
 Gera em `results/`: `model_comparison.csv/.md`, `fig7a_metrics.png` (accuracy, precision, recall, F1) e `fig7b_detect_rates.png` (taxa de detecção de normal e de ataque). Modelos: Logistic Regression, Naive Bayes, KNN, SVM (RBF), Decision Tree, Random Forest, MLP e XGBoost.

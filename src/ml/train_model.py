@@ -3,12 +3,13 @@
 train_model.py — Treina o XGBoost e salva ddos_model.ubj (usado pelo ml_daemon.py).
 
 Uso:
-    python3 train_model.py                         # lê ./dataset/*.csv
-    python3 train_model.py --data dataset/Syn.csv  # CIC-DDoS2019 real
-    python3 train_model.py --duration-unit us      # padrão (CIC usa microssegundos)
+    python3 src/ml/train_model.py                         # lê ./dados/*.csv
+    python3 src/ml/train_model.py --data dados/Syn.csv  # CIC-DDoS2019 real
+    python3 src/ml/train_model.py --duration-unit us      # padrão (CIC usa microssegundos)
 """
 
 import argparse
+from pathlib import Path
 import pandas as pd
 import xgboost as xgb
 from sklearn.model_selection import train_test_split
@@ -19,10 +20,10 @@ from features import load_dataset, prepare, FEATURE_ORDER
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="./dataset/")
+    ap.add_argument("--data", default=str(Path(__file__).resolve().parents[2] / "dados"))
     ap.add_argument("--duration-unit", choices=["us", "ms", "s"], default="us",
                     help="unidade de 'Flow Duration' no CSV (CIC = us)")
-    ap.add_argument("--out", default="ddos_model.ubj")
+    ap.add_argument("--out", default=str(Path(__file__).resolve().parents[2] / "modelos/ddos_model.ubj"))
     args = ap.parse_args()
 
     X, y = prepare(load_dataset(args.data), args.duration_unit)

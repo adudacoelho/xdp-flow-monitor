@@ -14,7 +14,7 @@ SERVER ?=
 SERVER_REPO ?=
 export SERVER SERVER_REPO
 
-.PHONY: clean-results get-results help server-check host-check host-setup clab-setup clab-image clab-up clab-status clab-check clab-build clab-shell host-record clab-down
+.PHONY: clean-results get-results help server-check host-check host-setup clab-setup clab-image clab-up clab-status clab-check clab-build clab-shell clab-legitimate host-record clab-down
 
 help:
 	@echo 'NO SERVIDOR, nesta pasta:'
@@ -25,7 +25,8 @@ help:
 	echo '  make clab-status      — consultar containers'
 	echo '  make clab-check       — verificar rede e suporte BPF'
 	echo '  make clab-build       — compilar eBPF e monitor dentro de target'
-	echo '  make clab-shell NODE=target|generator — abrir terminal'
+	echo '  make clab-shell NODE=target|generator|legitimate — abrir terminal'
+	echo '  make clab-legitimate  — cliente TCP legítimo para o iperf no target'
 	echo '  make host-record      — salvar informações do ambiente'
 	echo '  make clab-down        — remover laboratório, preservando resultados'
 	echo '  make clean-results    — apagar resultados do servidor após clab-down (pede confirmação)'
@@ -100,8 +101,11 @@ clab-build: server-check
 	sudo docker exec clab-chen-target make -C /workspace/testes/testes-chen/containers build
 
 clab-shell: server-check
-	@case "$$NODE" in generator|target) ;; *) echo 'Use NODE=generator ou NODE=target.' >&2; exit 1;; esac
+	@case "$$NODE" in generator|target|legitimate) ;; *) echo 'Use NODE=generator, NODE=target ou NODE=legitimate.' >&2; exit 1;; esac
 	sudo docker exec -it -e 'PROMPT_COMMAND=PS1="\[\e[1;32m\]\u@\h:\w# \[\e[0m\]"' -w /workspace/testes/testes-chen/containers "clab-chen-$$NODE" bash -i
+
+clab-legitimate: server-check
+	sudo docker exec clab-chen-legitimate iperf3 -c 192.168.157.20 -B 192.168.157.30 -p 80 -b 1M -t 10 -J
 
 host-record: server-check
 	mkdir -p "$$CHEN_RESULTS"

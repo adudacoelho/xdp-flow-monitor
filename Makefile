@@ -10,14 +10,34 @@ RUN ?= demo-r1
 DURATION ?= 180
 PPS ?= 600
 export RUN DURATION PPS
-CSV ?= $(PROJECT_ROOT)/xdp-flow-monitor-main/dataset/synthetic_ddos.csv
-MODEL ?= $(PROJECT_ROOT)/xdp-flow-monitor-main/ddos_model.ubj
+CSV ?= $(PROJECT_ROOT)/dados/synthetic_ddos.csv
+MODEL ?= $(PROJECT_ROOT)/modelos/ddos_model.ubj
 SAMPLES ?= 10
 CSV_PYTHON ?= $(if $(wildcard $(PROJECT_ROOT)/.venv/bin/python),$(PROJECT_ROOT)/.venv/bin/python,python3)
 export CSV MODEL SAMPLES CSV_PYTHON
 
+CLANG ?= clang
+BPFTOOL ?= bpftool
+
+.PHONY: build-bpf build-monitor
+build-bpf: build/flow_monitor.bpf.o
+
+build-monitor: build/flow_monitor
+
+build/flow_monitor.bpf.o: src/bpf/flow_monitor.bpf.c src/bpf/common.h
+	mkdir -p build
+	$(CLANG) -O2 -g -target bpf -D__TARGET_ARCH_x86 -D__x86_64__ -I "/usr/include/$$(gcc -print-multiarch)" -c $< -o $@
+
+build/flow_monitor.skel.h: build/flow_monitor.bpf.o
+	$(BPFTOOL) gen skeleton $< > $@.tmp
+	mv $@.tmp $@
+
+build/flow_monitor: src/monitor/main.c src/monitor/window.c src/monitor/window.h src/bpf/common.h build/flow_monitor.skel.h
+	gcc -O2 -g -Wall -I build -I src/bpf src/monitor/main.c src/monitor/window.c -o $@ -lbpf -lelf -lz
+
 .PHONY: help demo-check demo-ping demo-server demo-monitor demo-traffic demo-log
 help:
+	@echo 'build-monitor  — compilar o monitor eBPF/XDP'
 	@echo 'demo-csv-check — conferir CSV e modelo offline'
 	echo 'demo-csv       — apresentar uma amostra por Enter (um terminal)'
 	echo 'demo-csv-docker — mesma demo usando a imagem chen-lab:local'
@@ -85,4 +105,4 @@ demo-csv:
 	@"$$CSV_PYTHON" "$(PROJECT_ROOT)/scripts/demo_csv.py" --csv "$$CSV" --model "$$MODEL" --samples "$$SAMPLES"
 
 demo-csv-docker:
-	@sudo docker run --rm -it --network none --read-only --cap-drop ALL --security-opt no-new-privileges -e PYTHONDONTWRITEBYTECODE=1 -e OMP_NUM_THREADS=1 -v "$(PROJECT_ROOT):/demo:ro" -w /demo chen-lab:local /workspace/.venv/bin/python /demo/scripts/demo_csv.py --csv /demo/xdp-flow-monitor-main/dataset/synthetic_ddos.csv --model /demo/xdp-flow-monitor-main/ddos_model.ubj --samples "$$SAMPLES"
+	@sudo docker run --rm -it --network none --read-only --cap-drop ALL --security-opt no-new-privileges -e PYTHONDONTWRITEBYTECODE=1 -e OMP_NUM_THREADS=1 -v "$(PROJECT_ROOT):/demo:ro" -w /demo chen-lab:local /workspace/.venv/bin/python /demo/scripts/demo_csv.py --csv /demo/dados/synthetic_ddos.csv --model /demo/modelos/ddos_model.ubj --samples "$$SAMPLES"

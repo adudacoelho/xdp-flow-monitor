@@ -6,7 +6,7 @@ Gerado por `python3 scripts/resumir_4d.py`. Usados os resultados já baixados; n
 
 Foram encontradas 2 avaliações completas dos oito modelos, 2 treinamentos isolados e 4 tentativas sem resultados completos. As tentativas sem métricas não entram na comparação.
 
-A tabela principal usa a avaliação `20261116T230326583276488-ml-evaluate-fig7-sintetico-repo-r1`. Dataset registrado: `/workspace/xdp-flow-monitor-main/dataset/synthetic_ddos.csv`; duração em `us`; MAX_ROWS=20000, CV=0, JOBS=2.
+A tabela principal usa a avaliação `20261116T230326583276488-ml-evaluate-fig7-sintetico-repo-r1`. Dataset registrado: `/workspace/xdp-flow-monitor-main/dataset/synthetic_ddos.csv`; duração em `us`; MAX_ROWS=20000, CV=0, JOBS=2. O CSV versionado agora está em [dados/synthetic_ddos.csv](../../../dados/synthetic_ddos.csv).
 
 O log registra 8000 amostras de treino e 2000 de teste.
 A implementação usa split estratificado 80/20 com seed 42. MAX_ROWS=20000 é apenas o teto; o CSV contém 10000 linhas. O avaliador treina cada modelo: não está apenas consultando o ddos_model.ubj existente.
@@ -93,9 +93,9 @@ Arquivos ausentes podem indicar interrupção ou cópia incompleta. Pelas saída
 
 ## Gráficos da avaliação mais recente
 
-![Métricas dos oito modelos](fig7a_metrics.png)
+![Métricas dos oito modelos](../../imagens/4d-metricas-classificacao.png)
 
-![Taxas de detecção por classe](fig7b_detect_rates.png)
+![Taxas de detecção por classe](../../imagens/4d-taxas-deteccao.png)
 
 ## Conclusão e próximos passos
 
