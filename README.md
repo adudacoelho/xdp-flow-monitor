@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="#o-que-é-o-xdp-flow-monitor">Visão geral</a> ·
-  <a href="#início-rápido">Início rápido</a> ·
+  <a href="#primeiros-passos">Primeiros passos</a> ·
   <a href="#arquitetura-do-software">Arquitetura</a> ·
   <a href="#documentação">Documentação</a> ·
   <a href="#experimentos-e-resultados">Resultados</a> ·
@@ -21,19 +21,90 @@ O `xdp-flow-monitor` é um protótipo acadêmico para estudar a detecção e a m
 
 O projeto inclui uma reprodução adaptada dos experimentos de Chen et al. (2024), descritos em *Efficient DDoS Detection and Mitigation in Cloud Data Centers Using eBPF and XDP*. O [relato da reprodução](REPRODUCAO.md) detalha o protocolo do artigo e as adaptações para o laboratório.
 
-## Início rápido
+## Primeiros passos
 
-**Experimente o classificador offline.** Em um terminal, na raiz do repositório, use GNU Make e um ambiente Python com `numpy` e `xgboost` instalados:
+Instale e compile o monitor **no computador Linux que tem a interface de rede que você quer observar**. O procedimento abaixo usa Ubuntu 24.04 em x86-64 e requer acesso a `sudo` para anexar o programa XDP. Para a primeira execução, escolha uma interface de teste ou uma VM com acesso ao console.
+
+### 1. Instalar as dependências do sistema
 
 ```bash
-make demo-csv-check
-make demo-csv
+sudo apt update
+sudo apt install git make gcc clang libbpf-dev libelf-dev zlib1g-dev \
+  python3-venv iproute2 linux-tools-common "linux-tools-$(uname -r)"
 ```
 
-O primeiro comando verifica se o CSV sintético e o modelo versionado podem ser usados para inferência. O segundo mostra uma previsão por vez. Pressione **Enter** para avançar e comparar a previsão com o rótulo do CSV. A demonstração usa o modelo existente e dispensa tráfego de rede.
+### 2. Clonar o projeto e entrar na pasta
 
-- **Reproduzir os experimentos no servidor** · Siga a [preparação do laboratório Docker/Containerlab](testes/testes-chen/PREPARANDOSERVIDOR.md) e escolha um dos roteiros abaixo.
+```bash
+git clone https://github.com/adudacoelho/xdp-flow-monitor.git
+cd xdp-flow-monitor
+```
+
+Se você já tem uma cópia do repositório, abra um terminal na raiz dela e siga para a próxima etapa.
+
+### 3. Preparar o ambiente Python
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install numpy==1.26.4 xgboost==2.1.4
+```
+
+### 4. Compilar o monitor
+
+```bash
+bpftool version
+make build-monitor
+```
+
+O Makefile compila o programa eBPF, gera o cabeçalho com o `bpftool` e produz o executável `build/flow_monitor`.
+
+### 5. Iniciar o classificador
+
+Na raiz do repositório, inicie o classificador em segundo plano:
+
+```bash
+ML_LOG=$(mktemp /tmp/xdp-flow-monitor-ml.XXXXXX)
+.venv/bin/python -u src/ml/ml_daemon.py > "$ML_LOG" 2>&1 &
+ML_PID=$!
+cat "$ML_LOG"
+```
+
+O daemon carrega o modelo versionado em `modelos/ddos_model.ubj`. Se o log ainda estiver vazio, aguarde alguns segundos e rode `cat "$ML_LOG"` novamente. Prossiga quando aparecer `Escutando em /tmp/ml_engine.sock`.
+
+### 6. Anexar o monitor à interface (attach)
+
+No mesmo terminal, liste as interfaces:
+
+```bash
+ip -br addr
+```
+
+Identifique a interface que **recebe o tráfego que você quer observar**. Substitua `enp3s0` pelo nome que apareceu no seu computador:
+
+```bash
+IFACE=enp3s0
+sudo bpftool net show dev "$IFACE"
+sudo ./build/flow_monitor "$IFACE"
+```
+
+O primeiro comando com `bpftool` mostra se já existe um programa XDP na interface. Use uma interface livre para a primeira execução. Quando o carregamento der certo, o monitor imprime `Monitoramento iniciado na interface...` e fica rodando em primeiro plano.
+
+Para conferir a coleta, envie alguns pings de outra máquina da sua rede para o endereço IPv4 do computador monitorado. O monitor aceita ICMP e imprime as janelas calculadas quando elas fecham. Para TCP, o programa atual acompanha conexões com porta 80 na origem ou no destino.
+
+### 7. Encerrar e desanexar (detach)
+
+Pressione **Ctrl+C** para encerrar o monitor. O executável desanexa seu programa XDP e informa `Monitoramento encerrado.` Quando o prompt voltar, encerre o classificador que ficou em segundo plano e confira o detach:
+
+```bash
+kill "$ML_PID"
+sudo bpftool net show dev "$IFACE"
+```
+
+### Outros modos de uso
+
+- **Reproduzir os experimentos no servidor** · Siga a [preparação do laboratório Docker/Containerlab](testes/testes-chen/PREPARANDOSERVIDOR.md).
 - **Treinar e executar na VM** · Consulte o [guia de treinamento e execução](GUIA-TREINAMENTO-E-EXECUCAO.md).
+- **Ver apenas a inferência com o CSV sintético** · Rode `make demo-csv-check` para conferir os arquivos e `make demo-csv` para mostrar uma previsão por vez.
 
 ## Arquitetura do software
 
@@ -57,7 +128,7 @@ Os scripts em `src/ml/` leem os fluxos rotulados do CSV e preparam as mesmas dez
 
 ## Documentação
 
-O [relato da reprodução](REPRODUCAO.md) explica o que o artigo de Chen et al. avaliou e como o protocolo foi adaptado ao nosso laboratório. Para executar o projeto, comece pelo caminho indicado em **Início rápido** para o seu ambiente. A configuração da rede e da imagem dos containers fica em `lab/`.
+O [relato da reprodução](REPRODUCAO.md) explica o que o artigo de Chen et al. avaliou e como o protocolo foi adaptado ao nosso laboratório. Para executar o projeto, comece pelo caminho indicado em **Primeiros passos** para o seu ambiente. A configuração da rede e da imagem dos containers fica em `lab/`.
 
 ### Experimentos e resultados
 
