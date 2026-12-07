@@ -4,11 +4,14 @@ Compare throughput, CPU/memória e latência em três condições: `baseline`,
 `tshark` e `collection-current`. Comece pelo **teste 1 — throughput TCP**.
 O roteiro ainda precisa ser validado no servidor.
 
-## Antes de começar — abrir os terminais
+## Antes de começar — já dentro do servidor
 
-Conclua [PREPARANDOSERVIDOR.md](PREPARANDOSERVIDOR.md), incluindo a compilação
-com `make clab-build`. Abra **uma sessão SSH no servidor para cada terminal**
-abaixo. Ajuste `~/xdp-flow-monitor` se o projeto estiver em outro caminho.
+Conclua [PREPARANDOSERVIDOR.md](PREPARANDOSERVIDOR.md), incluindo
+`make clab-check` e `make clab-build`. Se o código mudou, atualize o repositório
+e reconstrua o laboratório antes dos testes, conforme esse roteiro.
+
+**Já dentro do servidor**, use um terminal separado para cada função abaixo.
+Ajuste `~/xdp-flow-monitor` se o projeto estiver em outro caminho.
 
 | Terminal | Container | Função |
 | --- | --- | --- |
@@ -16,41 +19,78 @@ abaixo. Ajuste `~/xdp-flow-monitor` se o projeto estiver em outro caminho.
 | 2 | `target` | Observação e coleta de métricas |
 | 3 | `generator` | Geração de tráfego |
 
-### TERMINAL 1 — NO SERVIDOR: entrar em TARGET
+### TERMINAL 1 — Serviço que recebe conexões
+
+**Já dentro do servidor**, entre no repositório e abra o container `target`:
 
 ```bash
 cd ~/xdp-flow-monitor/testes/testes-chen
 make clab-shell NODE=target
 ```
 
+### TERMINAL 2 — Observação e coleta de métricas
 
-### TERMINAL 2 — NO SERVIDOR: entrar em TARGET
+**Já dentro do servidor**, entre no repositório e abra o container `target`:
 
 ```bash
 cd ~/xdp-flow-monitor/testes/testes-chen
 make clab-shell NODE=target
 ```
 
+### TERMINAL 3 — Geração de tráfego
 
-### TERMINAL 3 — NO SERVIDOR: entrar em GENERATOR
+**Já dentro do servidor**, entre no repositório e abra o container `generator`:
 
 ```bash
 cd ~/xdp-flow-monitor/testes/testes-chen
 make clab-shell NODE=generator
 ```
 
-O shell já abre em `/workspace/testes/testes-chen/containers`.
-Confira o prompt: **`root@target` nos terminais 1 e 2** e
-**`root@generator` nos terminais de geração**.
-Se já estiver no container correto, basta entrar na pasta:
+O shell abre em `/workspace/testes/testes-chen/containers` com o prompt em
+verde automaticamente pelo comando `make clab-shell`. Confira o prompt:
+`root@target` nos terminais de serviço/observação/classificação e
+`root@generator` nos terminais de carga. Se já estiver no container correto:
 
 ```bash
 cd /workspace/testes/testes-chen/containers
 ```
 
-**Execute cada bloco somente no terminal indicado.** Os comandos de serviço,
-observação e tráfego ocupam o terminal até terminarem. Não cole todos os blocos
-em um único shell. Para sair de um container, use `exit 0`.
+Execute os comandos de cada teste somente no terminal indicado. Os serviços e
+as coletas ocupam seus terminais até terminar; não cole todos os blocos em um
+único shell. Para sair do container e voltar ao servidor, use `exit 0`.
+Os comandos abaixo usam `make -s` para ocultar a listagem interna do Makefile;
+as mensagens do teste e os erros continuam aparecendo.
+
+## Se a rodada TShark não devolve o prompt
+
+O terminal 3 (`generator`) termina a carga em aproximadamente 50 s; o terminal
+2 (`target`, `observe`) observa por 70 s e depois encerra os processos. O serviço
+no terminal 1 permanece ativo para as próximas rodadas. Não inicie outro servidor
+iperf enquanto esse serviço estiver ativo.
+
+O executor antigo usava uma espera sem limite no encerramento do TShark.
+A versão corrigida mostra `Encerrando processos da observação`, concede até
+5 s de tolerância e, se necessário, encerra o grupo TShark/dumpcap à força.
+Isso não garante prazo em situações como bloqueio de I/O no kernel.
+`shutdown.log` registra encerramento forçado; confira o log de captura antes de
+validar a rodada. `status.txt` registra o código de saída (130 para Ctrl+C),
+`end-epoch.txt` o fim das métricas e `cleanup-end-epoch.txt` o fim da limpeza.
+Nenhum desses arquivos sozinho comprova uma rodada válida.
+
+Atualizar apenas o Git no servidor não atualiza os containers: o código foi
+copiado na construção da imagem. Com testes encerrados, atualize a elisa e
+reconstrua pelo [roteiro do servidor](PREPARANDOSERVIDOR.md). Antes de começar,
+confira no servidor se o código no container corresponde ao arquivo atualizado:
+
+```bash
+sha256sum containers/Makefile
+sudo docker exec clab-chen-target sha256sum /workspace/testes/testes-chen/containers/Makefile
+```
+
+Execute esses dois comandos em `~/xdp-flow-monitor/testes/testes-chen`, fora
+dos containers. Os hashes devem coincidir. Use `make -s observe ...` para
+ocultar a impressão dos comandos e enxergar as mensagens de progresso.
+Preserve tentativas interrompidas e repita com outro RUN nos dois terminais.
 
 ## ATENÇÃO — prepare a carga antes de iniciar a observação
 
@@ -79,7 +119,7 @@ de coleta deste roteiro. Aqui mantemos as cargas com duração limitada.
 ### TERMINAL 1 — TARGET: iniciar o serviço iperf3
 
 ```bash
-make serve SERVICE=iperf DURATION=1200 RUN=fig5-server
+make -s serve SERVICE=iperf DURATION=1200 RUN=fig5-server
 ```
 
 Mantenha esse terminal ocupado pelo serviço. Ele termina após 1200 segundos;
@@ -92,7 +132,7 @@ rodada, confira se continua ativo. Em caso de saída imediata, consulte o
 #### TERMINAL 2 — TARGET: iniciar a observação
 
 ```bash
-make observe MODE=baseline DURATION=70 RUN=fig5-baseline-r1
+make -s observe MODE=baseline DURATION=70 RUN=fig5-baseline-r1
 ```
 
 **Aguarde aparecer `PRONTO: inicie a carga em generator`.** Só então execute
@@ -102,7 +142,7 @@ Se houver erro, não inicie a carga.
 #### TERMINAL 3 — GENERATOR: gerar o tráfego
 
 ```bash
-make traffic KIND=tcp DURATION=50 RUN=fig5-baseline-r1
+make -s traffic KIND=tcp DURATION=50 RUN=fig5-baseline-r1
 ```
 
 Aguarde **os terminais 2 e 3 retornarem ao prompt** antes de iniciar outra rodada.
@@ -112,7 +152,7 @@ Aguarde **os terminais 2 e 3 retornarem ao prompt** antes de iniciar outra rodad
 #### TERMINAL 2 — TARGET: iniciar a observação
 
 ```bash
-make observe MODE=tshark DURATION=70 RUN=fig5-tshark-r1
+make -s observe MODE=tshark DURATION=70 RUN=fig5-tshark-r1
 ```
 
 **Aguarde aparecer `PRONTO: inicie a carga em generator`.** Só então execute
@@ -122,7 +162,7 @@ Se houver erro, não inicie a carga.
 #### TERMINAL 3 — GENERATOR: gerar o tráfego
 
 ```bash
-make traffic KIND=tcp DURATION=50 RUN=fig5-tshark-r1
+make -s traffic KIND=tcp DURATION=50 RUN=fig5-tshark-r1
 ```
 
 Aguarde **os terminais 2 e 3 retornarem ao prompt** antes de iniciar outra rodada.
@@ -132,7 +172,7 @@ Aguarde **os terminais 2 e 3 retornarem ao prompt** antes de iniciar outra rodad
 #### TERMINAL 2 — TARGET: iniciar a observação
 
 ```bash
-make observe MODE=collection-current DURATION=70 RUN=fig5-collection-current-r1
+make -s observe MODE=collection-current DURATION=70 RUN=fig5-collection-current-r1
 ```
 
 **Aguarde aparecer `PRONTO: inicie a carga em generator`.** Só então execute
@@ -142,7 +182,7 @@ Se houver erro, não inicie a carga.
 #### TERMINAL 3 — GENERATOR: gerar o tráfego
 
 ```bash
-make traffic KIND=tcp DURATION=50 RUN=fig5-collection-current-r1
+make -s traffic KIND=tcp DURATION=50 RUN=fig5-collection-current-r1
 ```
 
 Aguarde **os terminais 2 e 3 retornarem ao prompt** antes de iniciar outra rodada.
@@ -156,7 +196,7 @@ Se o serviço do teste anterior ainda estiver rodando, mantenha-o. Caso tenha
 terminado, execute:
 
 ```bash
-make serve SERVICE=iperf DURATION=1200 RUN=fig5-syn-server
+make -s serve SERVICE=iperf DURATION=1200 RUN=fig5-syn-server
 ```
 
 ### Rodada 1 — baseline
@@ -164,7 +204,7 @@ make serve SERVICE=iperf DURATION=1200 RUN=fig5-syn-server
 #### TERMINAL 2 — TARGET: iniciar a observação
 
 ```bash
-make observe MODE=baseline DURATION=140 RUN=fig5-syn-baseline-r1
+make -s observe MODE=baseline DURATION=140 RUN=fig5-syn-baseline-r1
 ```
 
 **Aguarde aparecer `PRONTO: inicie a carga em generator`.** Só então execute
@@ -174,7 +214,7 @@ Se houver erro, não inicie a carga.
 #### TERMINAL 3 — GENERATOR: gerar o tráfego
 
 ```bash
-make traffic KIND=syn PPS=5000 DURATION=120 RUN=fig5-syn-baseline-r1
+make -s traffic KIND=syn PPS=5000 DURATION=120 RUN=fig5-syn-baseline-r1
 ```
 
 Aguarde **os terminais 2 e 3 retornarem ao prompt** antes de iniciar outra rodada.
@@ -184,7 +224,7 @@ Aguarde **os terminais 2 e 3 retornarem ao prompt** antes de iniciar outra rodad
 #### TERMINAL 2 — TARGET: iniciar a observação
 
 ```bash
-make observe MODE=tshark DURATION=140 RUN=fig5-syn-tshark-r1
+make -s observe MODE=tshark DURATION=140 RUN=fig5-syn-tshark-r1
 ```
 
 **Aguarde aparecer `PRONTO: inicie a carga em generator`.** Só então execute
@@ -194,7 +234,7 @@ Se houver erro, não inicie a carga.
 #### TERMINAL 3 — GENERATOR: gerar o tráfego
 
 ```bash
-make traffic KIND=syn PPS=5000 DURATION=120 RUN=fig5-syn-tshark-r1
+make -s traffic KIND=syn PPS=5000 DURATION=120 RUN=fig5-syn-tshark-r1
 ```
 
 Aguarde **os terminais 2 e 3 retornarem ao prompt** antes de iniciar outra rodada.
@@ -204,7 +244,7 @@ Aguarde **os terminais 2 e 3 retornarem ao prompt** antes de iniciar outra rodad
 #### TERMINAL 2 — TARGET: iniciar a observação
 
 ```bash
-make observe MODE=collection-current DURATION=140 RUN=fig5-syn-collection-current-r1
+make -s observe MODE=collection-current DURATION=140 RUN=fig5-syn-collection-current-r1
 ```
 
 **Aguarde aparecer `PRONTO: inicie a carga em generator`.** Só então execute
@@ -214,7 +254,7 @@ Se houver erro, não inicie a carga.
 #### TERMINAL 3 — GENERATOR: gerar o tráfego
 
 ```bash
-make traffic KIND=syn PPS=5000 DURATION=120 RUN=fig5-syn-collection-current-r1
+make -s traffic KIND=syn PPS=5000 DURATION=120 RUN=fig5-syn-collection-current-r1
 ```
 
 Aguarde **os terminais 2 e 3 retornarem ao prompt** antes de iniciar outra rodada.
@@ -228,7 +268,7 @@ Encerre o iperf3 com **Ctrl+C no terminal 1** e aguarde o prompt retornar.
 Ambos os serviços usam a porta 80, portanto não podem ficar ativos juntos.
 
 ```bash
-make serve SERVICE=ethr DURATION=1200 RUN=fig5-lat-server
+make -s serve SERVICE=ethr DURATION=1200 RUN=fig5-lat-server
 ```
 
 Se o serviço encerrar após 1200 segundos, reinicie-o antes da próxima rodada.
@@ -238,7 +278,7 @@ Se o serviço encerrar após 1200 segundos, reinicie-o antes da próxima rodada.
 #### TERMINAL 2 — TARGET: iniciar a observação
 
 ```bash
-make observe MODE=baseline DURATION=140 RUN=fig5-lat-baseline-r1
+make -s observe MODE=baseline DURATION=140 RUN=fig5-lat-baseline-r1
 ```
 
 **Aguarde aparecer `PRONTO: inicie a carga em generator`.** Só então execute
@@ -248,7 +288,7 @@ Se houver erro, não inicie a carga.
 #### TERMINAL 3 — GENERATOR: gerar o tráfego
 
 ```bash
-make traffic KIND=latency DURATION=120 RUN=fig5-lat-baseline-r1
+make -s traffic KIND=latency DURATION=120 RUN=fig5-lat-baseline-r1
 ```
 
 Aguarde **os terminais 2 e 3 retornarem ao prompt** antes de iniciar outra rodada.
@@ -258,7 +298,7 @@ Aguarde **os terminais 2 e 3 retornarem ao prompt** antes de iniciar outra rodad
 #### TERMINAL 2 — TARGET: iniciar a observação
 
 ```bash
-make observe MODE=tshark DURATION=140 RUN=fig5-lat-tshark-r1
+make -s observe MODE=tshark DURATION=140 RUN=fig5-lat-tshark-r1
 ```
 
 **Aguarde aparecer `PRONTO: inicie a carga em generator`.** Só então execute
@@ -268,7 +308,7 @@ Se houver erro, não inicie a carga.
 #### TERMINAL 3 — GENERATOR: gerar o tráfego
 
 ```bash
-make traffic KIND=latency DURATION=120 RUN=fig5-lat-tshark-r1
+make -s traffic KIND=latency DURATION=120 RUN=fig5-lat-tshark-r1
 ```
 
 Aguarde **os terminais 2 e 3 retornarem ao prompt** antes de iniciar outra rodada.
@@ -278,7 +318,7 @@ Aguarde **os terminais 2 e 3 retornarem ao prompt** antes de iniciar outra rodad
 #### TERMINAL 2 — TARGET: iniciar a observação
 
 ```bash
-make observe MODE=collection-current DURATION=140 RUN=fig5-lat-collection-current-r1
+make -s observe MODE=collection-current DURATION=140 RUN=fig5-lat-collection-current-r1
 ```
 
 **Aguarde aparecer `PRONTO: inicie a carga em generator`.** Só então execute
@@ -288,7 +328,7 @@ Se houver erro, não inicie a carga.
 #### TERMINAL 3 — GENERATOR: gerar o tráfego
 
 ```bash
-make traffic KIND=latency DURATION=120 RUN=fig5-lat-collection-current-r1
+make -s traffic KIND=latency DURATION=120 RUN=fig5-lat-collection-current-r1
 ```
 
 Aguarde **os terminais 2 e 3 retornarem ao prompt** antes de iniciar outra rodada.
@@ -308,8 +348,9 @@ terminal 1. Não inicie a carga se o serviço falhar.
 O cliente Ethr também recusa uma rodada com erro de handshake ou sem amostras.
 Os percentis do JSON Ethr 1.0.0 observados nos primeiros resultados apresentaram
 inconsistências; não os publique sem conferir a correspondência com o log textual.
-Essa alteração não corrige o formato dos percentis do Ethr nem o problema de
-contagem cumulativa do coletor.
+Essa alteração não corrige o formato dos percentis do Ethr. A branch elisa agora
+contém contagem por deltas e fechamento periódico das janelas; valide pelo
+`make test-window` e pelos diagnósticos antes de repetir a série no servidor.
 
 ## Resultados e interpretação
 

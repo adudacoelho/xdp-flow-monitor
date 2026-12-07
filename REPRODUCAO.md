@@ -34,7 +34,7 @@ Nosso servidor com containers deve ser apresentado como reprodução adaptada.
 
 1. **Contagem cumulativa duplicada.** `flow_monitor.bpf.c` envia o estado
    acumulado de cada fluxo a cada pacote; `window.c` soma os estados recebidos.
-   Verificação local com a implementação em `xdp-flow-monitor-main/window.c`:
+   Verificação local com a implementação em `src/monitor/window.c`:
    três snapshots com 1, 2 e 3 pacotes, nos instantes 0, 3 e 6 s, produziram
    6 pacotes e 6 SYN, embora o fluxo tivesse somente 3 de cada.
 2. **Agregação diferente do artigo.** A janela está no userspace e agrupa

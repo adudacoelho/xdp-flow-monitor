@@ -1,43 +1,114 @@
 # IV-D — Classificação
 
-**ESTADO: procedimento experimental ainda pendente.**
+A branch `teste-letra-d` foi integrada: `evaluate_models.py` compara Logistic
+Regression, Naive Bayes, KNN, SVM RBF, Decision Tree, Random Forest, MLP e
+XGBoost. Salva métricas, matriz de confusão em colunas TN/FP/FN/TP, tempos de
+lote e gráficos. Isso é uma reprodução adaptada; os hiperparâmetros e modelos
+implementados precisam ser confrontados com o protocolo desejado.
 
-Objetivo: Comparar acurácia, precisão, recall, F1 e taxas de detecção de normais e ataques (Figura 7).
+Este roteiro usa **somente o arquivo que já existe no repositório**:
+`dados/synthetic_ddos.csv`. Ele contém amostras normais
+e de ataque no mesmo CSV. Não é necessário outro dataset nem gerar ataque na
+rede. A avaliação treina os oito modelos e testa em uma parte separada do CSV.
 
-## Antes de começar — entrar no container TARGET
+## Preparação
 
-Prepare o ambiente seguindo [PREPARANDOSERVIDOR.md](PREPARANDOSERVIDOR.md).
-Em uma sessão SSH **no servidor**, execute:
+Atualize o laboratório por [PREPARANDOSERVIDOR.md](PREPARANDOSERVIDOR.md).
+Reconstrua a imagem para incluir os datasets. O CSV sintético versionado fica
+em `/workspace/dados/synthetic_ddos.csv` nos dois
+containers e é o padrão dos comandos `ml-evaluate` e `ml`. Não é necessário
+copiar ou baixar esse CSV manualmente em cada container.
+
+## Antes de começar — já dentro do servidor
+
+Conclua [PREPARANDOSERVIDOR.md](PREPARANDOSERVIDOR.md), incluindo
+`make clab-check` e `make clab-build`. Se o código mudou, atualize o repositório
+e reconstrua o laboratório antes dos testes, conforme esse roteiro.
+
+**Já dentro do servidor**, use um terminal separado para cada função abaixo.
+Ajuste `~/xdp-flow-monitor` se o projeto estiver em outro caminho.
+
+| Terminal | Container | Função |
+| --- | --- | --- |
+| 1 | `target` | Classificação e avaliação dos modelos |
+
+### TERMINAL 1 — Classificação e avaliação dos modelos
+
+**Já dentro do servidor**, entre no repositório e abra o container `target`:
 
 ```bash
 cd ~/xdp-flow-monitor/testes/testes-chen
 make clab-shell NODE=target
 ```
 
-O prompt deve mostrar `root@target`, na pasta
-`/workspace/testes/testes-chen/containers`. Se já estiver nesse container:
+O shell abre em `/workspace/testes/testes-chen/containers`, com prompt verde.
+Confira que aparece `root@target`. Este teste usa apenas um terminal; não é
+necessário abrir o generator. Se já estiver no container correto:
 
 ```bash
 cd /workspace/testes/testes-chen/containers
 ```
 
-## O que falta para executar a comparação
+Execute os comandos de cada teste somente no terminal indicado. Os serviços e
+as coletas ocupam seus terminais até terminar; não cole todos os blocos em um
+único shell. Para sair do container e voltar ao servidor, use `exit 0`.
+Os comandos abaixo usam `make -s` para ocultar a listagem interna do Makefile;
+as mensagens do teste e os erros continuam aparecendo.
 
-Precisamos definir os dados reais, as partições de treino/teste e o contrato de
-features antes de apresentar resultados como reprodução do artigo.
-A comparação entre todos os modelos ainda não está implementada.
-
-## TERMINAL TARGET — treinamento isolado disponível
-
-**Execute somente depois de preparar os CSVs em `/workspace/dataset`.**
-Este comando treina apenas o XGBoost existente; não executa a comparação completa.
+## Conferir o CSV dentro do TARGET
 
 ```bash
-make ml
+ls -lh /workspace/dados/synthetic_ddos.csv
 ```
 
-O treinamento salva o modelo e `training.log` em `/workspace/build/ml`.
-Essa pasta é interna ao container e não é o diretório de resultados montado;
-preserve os artefatos antes de remover o laboratório. O daemon ainda carrega
-`xdp-flow-monitor-main/ddos_model.ubj`: esse treinamento não substitui
-automaticamente o modelo usado pelo detector.
+O arquivo deve existir. Se não aparecer, a imagem não contém a atualização dos
+datasets: saia com `exit 0` e siga a reconstrução em
+[PREPARANDOSERVIDOR.md](PREPARANDOSERVIDOR.md) antes de continuar. Não troque
+por outro nome de arquivo.
+
+## Validar janelas
+
+Dentro de target, na pasta aberta pelo shell:
+
+```bash
+make -s test-window
+```
+
+Esse teste C não depende de tráfego ou carregamento BPF.
+
+## Avaliar modelos — dataset sintético do repositório
+
+```bash
+make -s ml-evaluate DATA=/workspace/dados/synthetic_ddos.csv DURATION_UNIT=us MAX_ROWS=20000 CV=0 JOBS=2 RUN=fig7-sintetico-repo-r1
+```
+
+Esse conjunto é sintético e serve para validar o funcionamento; seus resultados
+não equivalem à avaliação com CIC-DDoS2019 real.
+
+Comece sem validação cruzada. SVM e KNN podem demorar; `MAX_ROWS` limita a amostra
+estratificada. Após conferir a execução, se necessário use `CV=5`. Não rode o
+benchmark de CPU/rede ao mesmo tempo que o treinamento. Este comando termina
+quando os modelos concluem; `DURATION` não limita o treinamento.
+
+Os artefatos ficam em `/workspace/results/<timestamp>-ml-evaluate-<RUN>/`,
+persistidos no servidor em `results-servidor/target/`. Incluem CSV/Markdown,
+`fig7a_metrics.png`, `fig7b_detect_rates.png`, log, parâmetros e hashes de dados
+e código. Consulte [OBTENDORESULTADOS.md](OBTENDORESULTADOS.md) para baixar.
+
+O split é aleatório estratificado por linha, seed 42. Ele não previne vazamento
+entre capturas relacionadas. Resultados científicos exigem identificar os dados,
+verificar duplicatas e definir partições independentes por captura/dia/origem.
+As taxas são TN/(TN+FP) para normais e TP/(TP+FN) para ataques. O tempo de
+inferência em lote não equivale ao tempo por pacote da Tabela II.
+
+## Treinar apenas XGBoost
+
+```bash
+make -s ml DATA=/workspace/dados/synthetic_ddos.csv DURATION_UNIT=us RUN=xgb-sintetico-repo-r1
+```
+
+O modelo é salvo no volume de resultados junto com o log e hashes. A duração
+é convertida de microssegundos para segundos por `features.py`; para outras
+fontes, informe `DURATION_UNIT=ms` ou `s` conforme a unidade real.
+O modelo versionado e o daemon não são substituídos automaticamente. Um modelo
+antigo treinado na escala anterior precisa ser retreinado antes de uso ao vivo.

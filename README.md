@@ -1,263 +1,158 @@
-# xdp-flow-monitor
+<p align="center">
+  <img src="docs/imagens/Logo%20xdp-flow-monitor%20com%20tra%C3%A7os%20curtos.png" alt="xdp-flow-monitor" width="420">
+</p>
 
-Monitor de rede com XDP/eBPF e detecção de DDoS por machine learning (XGBoost).
+<p align="center">
+  <strong>Monitoramento de fluxos com eBPF, classificação com XGBoost e filtragem com XDP.</strong>
+</p>
 
-## Visão geral
+<p align="center">
+  <a href="#o-que-é-o-xdp-flow-monitor">Visão geral</a> ·
+  <a href="#primeiros-passos">Primeiros passos</a> ·
+  <a href="#arquitetura-do-software">Arquitetura</a> ·
+  <a href="#documentação">Documentação</a> ·
+  <a href="#experimentos-e-resultados">Resultados</a> ·
+  <a href="#considerações">Considerações</a>
+</p>
 
-O sistema captura pacotes em tempo real via XDP no kernel Linux, agrega métricas em janelas de 5 segundos e consulta um daemon Python com modelo XGBoost para classificar fluxos como ataque ou tráfego normal. IPs classificados como ataque são adicionados a uma blacklist no kernel e descartados imediatamente.
+## O que é o xdp-flow-monitor?
 
-## Requisitos
+O `xdp-flow-monitor` é um protótipo acadêmico para estudar a detecção e a mitigação de ataques DDoS no Linux. Ele coleta estatísticas dos fluxos de rede, usa aprendizado de máquina para classificar janelas de tráfego e atualiza a lista de bloqueio consultada pelo XDP quando o classificador indica um ataque.
 
-- Linux com kernel 5.10+ (testado no Ubuntu 22.04 em VirtualBox)
-- Permissão root para carregar programas BPF e usar XDP
-- Docker (para simular o ambiente de ataque)
-- Disco com ao menos 1 GB livre
+O projeto inclui uma reprodução adaptada dos experimentos de Chen et al. (2024), descritos em *Efficient DDoS Detection and Mitigation in Cloud Data Centers Using eBPF and XDP*. O [relato da reprodução](REPRODUCAO.md) detalha o protocolo do artigo e as adaptações para o laboratório.
 
-## Dependências do sistema
+## Primeiros passos
+
+Instale e compile o monitor **no computador Linux que tem a interface de rede que você quer observar**. O procedimento abaixo usa Ubuntu 24.04 em x86-64 e requer acesso a `sudo` para anexar o programa XDP. Para a primeira execução, escolha uma interface de teste ou uma VM com acesso ao console.
+
+### 1. Instalar as dependências do sistema
 
 ```bash
 sudo apt update
-sudo apt install -y \
-  clang llvm \
-  libbpf-dev \
-  linux-headers-$(uname -r) \
-  libelf-dev \
-  zlib1g-dev \
-  python3 python3-pip \
-  linux-tools-common \
-  linux-tools-$(uname -r) \
-  gcc-multilib
+sudo apt install git make gcc clang libbpf-dev libelf-dev zlib1g-dev \
+  python3-venv iproute2 iputils-ping linux-tools-common "linux-tools-$(uname -r)"
 ```
 
-> Se `linux-tools-$(uname -r)` não estiver disponível, use `linux-tools-generic`.
-
-## Dependências Python
+### 2. Clonar o projeto e entrar na pasta
 
 ```bash
-pip3 install scikit-learn numpy scipy xgboost pandas
+git clone https://github.com/adudacoelho/xdp-flow-monitor.git
+cd xdp-flow-monitor
 ```
 
-## Estrutura de arquivos relevantes
+Se você já tem uma cópia do repositório, abra um terminal na raiz dela e siga para a próxima etapa.
 
-```
-xdp-flow-monitor-main/
-├── flow_monitor.bpf.c   # Programa eBPF (kernel)
-├── main.c               # Userspace: lê ring buffer, chama ML, atualiza blacklist
-├── window.c / window.h  # Janela de agregação de métricas
-├── common.h             # Structs compartilhadas kernel/userspace
-├── ml_daemon.py         # Daemon de classificação XGBoost
-├── train_model.py       # Treina o modelo com dataset CSV
-dataset/
-└── Syn.csv              # Dataset CIC-DDoS2019 (arquivo 01-12/Syn.csv)
-```
-## Diagrama da Topologia
-
-```mermaid
-flowchart TD
-    A[Atacantes containers<br/>hping3 SYN flood] --> B[flow_monitor XDP<br/>bloqueia via blacklist_map]
-    B -->|socket Unix| C[ml_daemon.py<br/>classificador XGBoost]
-    B -.malicioso: DROP / normal: PASS.-> D[Vítima<br/>172.20.20.x : porta 80]
-```
-
-## Passo 1 — Gerar o dataset e treinar o modelo
-
-A partir da raiz do repositório (pasta `xdp-flow-monitor`):
+### 3. Preparar o ambiente Python
 
 ```bash
-mkdir -p dataset
-python3 - <<'EOF'
-import pandas as pd
-import numpy as np
-
-np.random.seed(42)
-n = 5000
-
-normal = pd.DataFrame({
-    "Flow Duration": np.random.randint(1000000, 10000000, n),
-    "Flow Packets/s": np.random.uniform(1, 1000, n),
-    "Flow Bytes/s": np.random.uniform(100, 100000, n),
-    "ACK Flag Count": np.random.randint(0, 10, n),
-    "SYN Flag Count": np.random.randint(0, 3, n),
-    "RST Flag Count": np.random.randint(0, 1, n),
-    "URG Flag Count": np.zeros(n, dtype=int),
-    "CWR Flag Count": np.zeros(n, dtype=int),
-    "Packet Length Mean": np.random.uniform(100, 1400, n),
-    "Min Packet Length": np.random.randint(40, 200, n),
-    "Label": "BENIGN"
-})
-
-attack = pd.DataFrame({
-    "Flow Duration": np.random.randint(1000, 5000000, n),
-    "Flow Packets/s": np.random.uniform(100000, 500000000, n),
-    "Flow Bytes/s": np.random.uniform(5000000, 25000000000, n),
-    "ACK Flag Count": np.random.randint(0, 2, n),
-    "SYN Flag Count": np.random.randint(100000, 2000000000, n),
-    "RST Flag Count": np.random.randint(0, 5, n),
-    "URG Flag Count": np.zeros(n, dtype=int),
-    "CWR Flag Count": np.zeros(n, dtype=int),
-    "Packet Length Mean": np.random.uniform(40, 60, n),
-    "Min Packet Length": np.random.randint(40, 60, n),
-    "Label": "DDoS"
-})
-
-df = pd.concat([normal, attack], ignore_index=True).sample(frac=1, random_state=42)
-df.to_csv("dataset/synthetic_ddos.csv", index=False)
-print(f"Dataset gerado: {len(df)} linhas")
-EOF
-
-python3 train_model.py
-cp ddos_model.ubj xdp-flow-monitor-main/
+python3 -m venv .venv
+.venv/bin/python -m pip install numpy==1.26.4 xgboost==2.1.4
 ```
 
-## Passo 2 — Compilar o projeto
-
-Dentro de `xdp-flow-monitor-main/`:
+### 4. Compilar o monitor
 
 ```bash
-cd xdp-flow-monitor-main
-
-# Compilar o programa BPF (requer sudo)
-sudo clang -O2 -g -target bpf \
-  -I/usr/include/$(uname -m)-linux-gnu \
-  -c flow_monitor.bpf.c \
-  -o flow_monitor.bpf.o
-
-# Gerar o skeleton
-bpftool gen skeleton flow_monitor.bpf.o > flow_monitor.skel.h
-
-# Compilar o userspace
-gcc -O2 -o flow_monitor main.c window.c -lbpf -lelf -lz
-
-# Dar permissão de execução
-chmod +x flow_monitor
+bpftool version
+make build-monitor
 ```
 
-## Passo 3 — Descobrir a interface de rede correta
+O Makefile compila o programa eBPF, gera o cabeçalho com o `bpftool` e produz o executável `build/flow_monitor`.
 
-A interface veth dos containers muda a cada reinício da VM. Os IPs dos containers também mudam a cada reinício — sempre redescubra ambos antes de rodar.
+### 5. Iniciar o classificador
+
+Na raiz do repositório, inicie o classificador em segundo plano:
 
 ```bash
-# Descobre a veth do atacante1 (interface onde o monitor deve ser anexado)
-IFLINK=$(docker exec clab-xdp-ddos-atacante1 cat /sys/class/net/eth0/iflink)
-IFACE=$(ip link show | grep "^${IFLINK}:" | awk -F': ' '{print $2}' | cut -d'@' -f1)
-echo "Interface atacante1: $IFACE"
-
-# Descobre o IP atual da vítima (alvo do ataque)
-docker exec clab-xdp-ddos-vitima ip addr show eth0 | grep "inet "
-
-# Descobre os IPs atuais de todos os atacantes
-for i in 1 2 3 4; do
-  IP=$(docker exec clab-xdp-ddos-atacante$i ip addr show eth0 | grep "inet " | awk '{print $2}' | cut -d'/' -f1)
-  echo "atacante$i -> $IP"
-done
+ML_LOG=$(mktemp /tmp/xdp-flow-monitor-ml.XXXXXX)
+.venv/bin/python -u src/ml/ml_daemon.py > "$ML_LOG" 2>&1 &
+ML_PID=$!
+cat "$ML_LOG"
 ```
 
-> **Importante:** O monitor deve ser anexado na **veth do atacante** (não da vítima). O XDP captura pacotes no modo ingress — na veth do atacante isso corresponde ao tráfego SYN saindo em direção à vítima. Na veth da vítima, o que seria capturado é o tráfego RST/ACK de retorno, o que causaria o `src` reportado ser sempre o IP da vítima em vez do atacante.
+O daemon carrega o modelo versionado em `modelos/ddos_model.ubj`. Se o log ainda estiver vazio, aguarde alguns segundos e rode `cat "$ML_LOG"` novamente. Prossiga quando aparecer `Escutando em /tmp/ml_engine.sock`.
 
-## Execução — 3 terminais necessários
+### 6. Anexar o monitor à interface (attach)
 
-> **Importante:** Os containers Docker precisam estar rodando antes de iniciar os testes. Verifique com `docker ps`. Se a VM foi desligada sem salvar o estado, os containers podem ter parado — nesse caso será necessário recriá-los.
->
-> **Recomendação:** Sempre use "Salvar estado da máquina" no VirtualBox ao encerrar, em vez de desligar. Assim os containers continuam ativos quando você retornar.
-
-### Ao retornar após salvar o estado da VM
-
-Confirme que os containers ainda estão ativos:
+No mesmo terminal, liste as interfaces ativas e seus IPv4s:
 
 ```bash
-docker ps
+ip -br -4 addr show up
 ```
 
-Se estiverem listados, siga direto para os terminais abaixo. Se não estiverem, será necessário recriar o ambiente de containers antes de continuar.
-
-### Terminal 1 — ML daemon
+Escolha uma linha com `UP` e um IPv4, como `eno12399np0 UP 10.50.1.91/24`. O primeiro campo é o nome da interface. Substitua o nome do exemplo pela interface que recebe o tráfego que você quer observar:
 
 ```bash
-cd ~/xdp-flow-monitor/xdp-flow-monitor-main
-python3 ml_daemon.py
+IFACE=eno12399np0
+sudo bpftool net show dev "$IFACE"
+sudo ./build/flow_monitor "$IFACE"
 ```
 
-Saída esperada:
-```
-[OK] Modelo carregado: ddos_model.ubj
-[OK] Escutando em /tmp/ml_engine.sock
-```
+O `bpftool` mostra se já existe um programa XDP na interface. Use uma interface livre para a primeira execução. O monitor imprime `Monitoramento iniciado na interface...` e fica em primeiro plano, mostrando as janelas à medida que recebe tráfego e elas fecham.
 
-> Mantenha este terminal aberto e rodando durante todo o teste. Se for interrompido com Ctrl+C, o monitor não conseguirá classificar os fluxos.
-
-### Terminal 2 — Monitor XDP
+**Para conferir a coleta no mesmo computador**, abra um segundo terminal. Envie um ping ao gateway da interface monitorada. As respostas chegam pela interface e podem ser observadas pelo XDP. Use o mesmo nome de interface que você passou ao monitor:
 
 ```bash
-cd ~/xdp-flow-monitor/xdp-flow-monitor-main
-
-# Descubra a interface correta (rode toda vez que reiniciar a VM)
-IFLINK=$(docker exec clab-xdp-ddos-atacante1 cat /sys/class/net/eth0/iflink)
-IFACE=$(ip link show | grep "^${IFLINK}:" | awk -F': ' '{print $2}' | cut -d'@' -f1)
-echo "Interface: $IFACE"
-
-sudo ./flow_monitor $IFACE
+IFACE=eno12399np0
+ip -4 route show default dev "$IFACE"
 ```
 
-Ou manualmente, substituindo `<interface>` pela veth encontrada:
+Se aparecer uma rota como `default via 10.50.1.1 dev eno12399np0`, use o endereço que aparece depois de `via`:
 
 ```bash
-sudo ./flow_monitor <interface>
+ping -I "$IFACE" -c 100 10.50.1.1
 ```
 
-### Terminal 3 — Atacante (simulação DDoS)
+Se a interface estiver sem rota padrão, use o IPv4 de um equipamento acessível por ela, como outro host da mesma rede que responda a ping. O comando sai do próprio computador monitorado. Use o endereço desse equipamento como destino, pois o Linux pode tratar um ping ao próprio IPv4 localmente, sem passar pela interface.
+
+O ping padrão envia aproximadamente uma solicitação por segundo. Com `-c 100`, o teste dura cerca de 100 segundos e permite observar várias janelas de cinco segundos. Se o monitor receber cinco respostas em uma janela, a taxa observada será de aproximadamente 1 pacote/s. O tamanho médio pode cair se as respostas de ping forem menores que os outros pacotes observados naquela janela.
+
+### 7. Encerrar e desanexar (detach)
+
+No terminal do monitor, pressione **Ctrl+C**. O executável desanexa seu programa XDP e informa `Monitoramento encerrado.` Quando o prompt voltar, pare o classificador e confira o detach:
 
 ```bash
-# Descubra o IP atual da vítima antes de atacar
-docker exec clab-xdp-ddos-vitima ip addr show eth0 | grep "inet "
-
-# Substitua <IP_VITIMA> pelo IP encontrado acima
-docker exec clab-xdp-ddos-atacante1 hping3 --flood --syn -p 80 --keep -s 12345 <IP_VITIMA>
+kill "$ML_PID"
+sudo bpftool net show dev "$IFACE"
 ```
 
-Para atacar com múltiplos containers em background (descubra o IP da vítima primeiro):
+### Outros modos de uso
 
-```bash
-docker exec -d clab-xdp-ddos-atacante2 hping3 --flood --syn -p 80 --keep -s 12345 <IP_VITIMA>
-docker exec -d clab-xdp-ddos-atacante3 hping3 --flood --syn -p 80 --keep -s 12345 <IP_VITIMA>
-docker exec -d clab-xdp-ddos-atacante4 hping3 --flood --syn -p 80 --keep -s 12345 <IP_VITIMA>
-```
+- **Reproduzir os experimentos no servidor** · Siga a [preparação do laboratório Docker/Containerlab](testes/testes-chen/PREPARANDOSERVIDOR.md).
+- **Treinar e executar na VM** · Consulte o [guia de treinamento e execução](GUIA-TREINAMENTO-E-EXECUCAO.md).
+- **Ver apenas a inferência com o CSV sintético** · Rode `make demo-csv-check` para conferir os arquivos e `make demo-csv` para mostrar uma previsão por vez.
 
-### Terminal 4 — Vítima (opcional, para verificar conectividade)
+## Arquitetura do software
 
-```bash
-docker exec -it clab-xdp-ddos-vitima bash
-```
+![Fluxo de pacotes no kernel e de estatísticas no espaço de usuário, da coleta eBPF à classificação com XGBoost e à atualização da lista de bloqueio](<docs/imagens/Fluxograma técnico de processamento de pacotes_README da raiz.png>)
 
-## Saída esperada
+### Coleta no kernel
 
-No terminal do monitor, após a janela de 5 segundos fechar:
+Na chegada do pacote, o programa eBPF lê os cabeçalhos e identifica o fluxo. Para TCP e UDP, a chave combina os endereços IP, as portas de origem e destino e o protocolo. Antes de atualizar os contadores, o programa verifica se o IP de origem está na lista de bloqueio. Se estiver, o XDP descarta o pacote. Para o tráfego monitorado que passa, o programa atualiza estatísticas como contagem de pacotes, bytes e flags TCP e tenta publicar uma cópia dos contadores no ring buffer. O pacote segue para a pilha de rede enquanto as estatísticas seguem para análise. [Código da coleta e do filtro](src/bpf/flow_monitor.bpf.c)
 
-```
-====================================================
-Janela fechada — src: 172.20.20.6
-Flow Packets/s   : 289571782.00
-Flow Bytes/s     : 15636876228.19
-Packet Len Mean  : 54.00 bytes
-Min Packet Len   : 54 bytes
-TCP Flags        : SYN:1451012464 ACK:0 RST:0 URG:0 CWR:0
-[ATAQUE DETECTADO] Bloqueando IP...
-====================================================
-```
+### Leitura dos eventos e cálculo das janelas
 
-> O `src` exibido é o IP do **atacante**, não da vítima. O IP exato varia a cada reinício dos containers.
+O monitor em C lê os eventos do ring buffer. O monitor calcula a diferença entre o valor atual e o anterior de cada fluxo. Por exemplo, se um evento informa 10 pacotes e o seguinte informa 12, o monitor soma apenas 2. As diferenças dos fluxos com o mesmo IP de origem são reunidas em uma janela de 5 segundos. Ao fechar a janela, o monitor calcula características como pacotes por segundo, bytes por segundo e tamanho médio dos pacotes. [Leitura no monitor](src/monitor/main.c) · [Cálculo das janelas](src/monitor/window.c)
 
-No terminal do ML daemon:
+### Classificação e aplicação do bloqueio
 
-```
-[ATAQUE] src_ip=101979308 pkts/s=289571782.0
-```
+O monitor envia ao daemon Python, por um socket Unix, o IP de origem e as dez características da janela. O XGBoost gera uma pontuação. Se ela passa de 0,5, o daemon responde com uma decisão de ataque e o monitor tenta inserir o endereço no mapa de bloqueio consultado pelo XDP. Se a inserção for bem-sucedida, os próximos pacotes monitorados daquele IP são descartados enquanto a entrada estiver no mapa. [Código do classificador](src/ml/ml_daemon.py)
 
-## Observações
+### Treinamento e avaliação offline
 
-- O modelo foi treinado com o dataset real **CIC-DDoS2019** (`Syn.csv`), atingindo 100% de acurácia. O dataset contém tráfego real de SYN flood capturado em laboratório pelo grupo CIC da Universidade de New Brunswick.
-- O `blacklist_map` bloqueia IPs via XDP com `XDP_DROP`, antes mesmo do pacote chegar ao kernel, tornando o bloqueio extremamente eficiente.
-- A janela de agregação é configurável em `window.h` via `WINDOW_SEC` (padrão: 5 segundos).
-- O monitor deve ser anexado na veth do **atacante**, não da vítima. Na veth da vítima, o XDP captura apenas o tráfego de retorno (RST/ACK), fazendo o `src` reportado ser sempre o IP da vítima.
-- O `flow_monitor.bpf.c` filtra por `dst_port=80`, ignorando pacotes de retorno (RST/ACK) cujo `src_port=80`. Isso garante que apenas o tráfego de ataque (SYN com destino à porta 80) seja monitorado.
-- A interface veth e os IPs dos containers mudam a cada reinício — sempre redescubra ambos antes de rodar o monitor e o ataque.
-- A compilação do programa BPF requer `sudo` (`sudo clang ...`).
+Os scripts em `src/ml/` leem os fluxos rotulados do CSV e preparam as mesmas dez características esperadas pelo classificador, incluindo a conversão da duração para segundos. O script de treinamento salva o XGBoost em `modelos/`. O avaliador do 4D treina oito classificadores e calcula métricas em uma partição de teste separada. [Treinamento](src/ml/train_model.py) · [Avaliação offline](src/ml/evaluate_models.py)
+
+## Documentação
+
+O [relato da reprodução](REPRODUCAO.md) explica o que o artigo de Chen et al. avaliou e como o protocolo foi adaptado ao nosso laboratório. Para executar o projeto, comece pelo caminho indicado em **Primeiros passos** para o seu ambiente. A configuração da rede e da imagem dos containers fica em `lab/`.
+
+### Experimentos e resultados
+
+Cada etapa tem um roteiro em [`testes/testes-chen/`](testes/testes-chen/). O 4A descreve o ambiente, o 4B avalia a coleta, o 4C compara os filtros, o 4D avalia a classificação offline e o 4E trata do sistema integrado. Use esses arquivos para entender a montagem e a ordem de execução dos testes.
+
+Os números, gráficos e interpretações ficam em [`docs/testes-chen/`](docs/testes-chen/), nas pastas `tabelas-4b` a `tabelas-4e`. Abra o `comparacao.md` da etapa que você quer consultar. Os diagnósticos técnicos ficam em `testes/diagnostico/`, e o material visual da defesa fica em `docs/apresentacao/`.
+
+## Considerações
+
+- **Desempenho em laboratório.** Os resultados de 4B e 4C descrevem as configurações testadas. Incluem medições do servidor inteiro e séries com poucas repetições.
+- **Classificação offline.** No 4D, os oito modelos acertaram os 2.000 fluxos da partição de teste do CSV sintético. Nesse conjunto, características como pacotes por segundo já separavam bem as classes. A avaliação com capturas reais segue em aberto.
+- **Sistema integrado.** O 4E gerou medições preliminares de vazão, CPU e memória. A rodada disponível ficou sem decisões de ataque ou bloqueios registrados pelo detector. A validação da detecção e do bloqueio sob carga UDP segue pendente.

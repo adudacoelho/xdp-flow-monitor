@@ -1,0 +1,9 @@
+directory,type,status,notes
+20261116T213121727723184-ml-evaluate-fig7-real-r1,avaliação,sem resultado completo,Não incluir na comparação; nenhum resultado de modelo disponível.
+20261116T213134499793230-ml-evaluate-fig7-real-r1,avaliação,sem resultado completo,Não incluir na comparação; nenhum resultado de modelo disponível.
+20261116T213244910921730-ml-evaluate-fig7-real-r1,avaliação,sem resultado completo,Não incluir na comparação; nenhum resultado de modelo disponível.
+20261116T225659362785841-ml-evaluate-fig7-sintetico-repo-r1,avaliação,artefatos completos,
+20261116T225710535117130-ml-xgb-sintetico-repo-r1,treino,modelo e log presentes,
+20261116T225718457912404-ml-evaluate-fig7-real-r1,avaliação,sem resultado completo,Não incluir na comparação; nenhum resultado de modelo disponível.
+20261116T230326583276488-ml-evaluate-fig7-sintetico-repo-r1,avaliação,artefatos completos,
+20261116T230340979576644-ml-xgb-sintetico-repo-r1,treino,modelo e log presentes,

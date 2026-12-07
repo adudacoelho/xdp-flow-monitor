@@ -140,7 +140,7 @@ Não é necessário atualizar o sistema operacional do servidor para explicar es
 
 ### 9.1. Contagem repetida de pacotes — confirmado no código
 
-**Onde:** [flow_monitor.bpf.c](../../xdp-flow-monitor-main/flow_monitor.bpf.c) e [window.c](../../xdp-flow-monitor-main/window.c), função `window_update`.
+**Onde:** [flow_monitor.bpf.c](../../src/bpf/flow_monitor.bpf.c) e [window.c](../../src/monitor/window.c), função `window_update`.
 
 O kernel envia uma fotografia dos contadores acumulados do fluxo a cada pacote. O C soma cada fotografia como se representasse apenas pacotes novos.
 
@@ -154,7 +154,7 @@ Exemplo: chegam três pacotes. As fotografias mostram 1, depois 2, depois 3. Som
 
 ### 9.2. Mapa de fluxos enche e não expira — limitação confirmada, relação com o SYN ainda é hipótese
 
-**Onde:** `flow_map` em [flow_monitor.bpf.c](../../xdp-flow-monitor-main/flow_monitor.bpf.c).
+**Onde:** `flow_map` em [flow_monitor.bpf.c](../../src/bpf/flow_monitor.bpf.c).
 
 O mapa tem capacidade para 10.000 fluxos. Cada fluxo é identificado pelos IPs, portas e protocolo. Não há remoção nem expiração das entradas. Quando uma inserção falha e a busca seguinte não encontra o fluxo, o programa deixa o pacote passar sem exportar suas métricas.
 
@@ -166,7 +166,7 @@ O mapa tem capacidade para 10.000 fluxos. Cada fluxo é identificado pelos IPs, 
 
 ### 9.3. Janela de 5 segundos depende da chegada de um evento
 
-**Onde:** `window_update` em [window.c](../../xdp-flow-monitor-main/window.c).
+**Onde:** `window_update` em [window.c](../../src/monitor/window.c).
 
 O programa só verifica o tempo quando recebe uma nova métrica. Se uma origem para de enviar ou deixa de gerar eventos por falha de coleta, a janela não fecha por conta própria. O último trecho do tráfego pode ficar sem relatório.
 
@@ -192,7 +192,7 @@ O ring buffer é a área de comunicação entre kernel e C. Se não há espaço,
 
 ### 9.6. Atualizações concorrentes e contadores pequenos
 
-**Onde:** incrementos em `flow_monitor.bpf.c`, estruturas de [common.h](../../xdp-flow-monitor-main/common.h) e `window.c`.
+**Onde:** incrementos em `flow_monitor.bpf.c`, estruturas de [common.h](../../src/bpf/common.h) e `window.c`.
 
 O código altera valores compartilhados com operações como `+= 1`, sem sincronização explícita. Se o mesmo registro for atualizado simultaneamente por CPUs diferentes, incrementos e fotografias podem ficar inconsistentes. Esse risco foi identificado na implementação; o experimento não mediu sua ocorrência.
 
@@ -202,7 +202,7 @@ Contadores de flags usam 32 bits e podem voltar a zero ao ultrapassar sua capaci
 
 ### 9.7. O modo de coleta ainda tenta consultar o classificador
 
-**Onde:** `handle_event` e `query_ml` em [main.c](../../xdp-flow-monitor-main/main.c).
+**Onde:** `handle_event` e `query_ml` em [main.c](../../src/monitor/main.c).
 
 No `collection-current`, o daemon não é iniciado, mas o monitor ainda tenta abrir o socket a cada janela e imprime um aviso. O aviso “sem classificação” é esperado nessa configuração, não é a falha de anexação XDP anterior.
 
@@ -210,7 +210,7 @@ No `collection-current`, o daemon não é iniciado, mas o monitor ainda tenta ab
 
 ### 9.8. Comunicação com ML frágil — pendência do sistema completo
 
-**Onde:** `query_ml` em `main.c` e `run` em [ml_daemon.py](../../xdp-flow-monitor-main/ml_daemon.py).
+**Onde:** `query_ml` em `main.c` e `run` em [ml_daemon.py](../../src/ml/ml_daemon.py).
 
 O C envia e recebe uma vez, sem verificar adequadamente os tamanhos transferidos, e procura o texto exato `"attack": true`. O Python também pressupõe que uma única leitura recebeu o JSON inteiro. Uma conexão de fluxo não garante que uma mensagem inteira venha em uma leitura.
 
@@ -220,7 +220,7 @@ Esse problema não invalida o iperf3 por si só, mas impede considerar o sistema
 
 ### 9.9. Unidades e procedência do modelo — pendência antes da classificação
 
-**Onde:** [train_model.py](../../xdp-flow-monitor-main/train_model.py) e `ml_daemon.py`.
+**Onde:** [train_model.py](../../src/ml/train_model.py) e `ml_daemon.py`.
 
 O treinamento renomeia `Flow Duration` para `duration_sec` sem conversão explícita. Se o CSV estiver em microssegundos, o treino e a execução usarão escalas diferentes. O nome da coluna não comprova a unidade do dado original.
 
@@ -470,7 +470,7 @@ TCP Flags        : SYN:3 ACK:0 RST:0 URG:0 CWR:0
 **O prazo de cinco segundos não provoca sozinho o fechamento da janela.**
 O log durante a pausa estava sem resultados; uma janela apareceu no log final
 após o segundo envio. Esse comportamento é consistente com o código de
-`window_update`, em `xdp-flow-monitor-main/window.c`: a verificação do tempo
+`window_update`, em `src/monitor/window.c`: a verificação do tempo
 ocorre quando um novo evento é processado, sem um fechamento periódico
 independente da chegada de pacotes.
 
